@@ -1,17 +1,73 @@
-from datetime import datetime, timedelta
-from loguru import logger
+from datetime import datetime
+
 import dataconnector as dc
-from gathercore.mylib import colors
 import settings
+from gathercore.mylib import colors
+from loguru import logger
+
+
+def r_level(vars):
+    """
+    Определяет состояние оборудования по бегущему среднему аналогового сигнала.
+
+    Handler отвечает только за:
+        - проверку наличия входного значения;
+        - расчёт бегущего среднего;
+        - определение OFF/STAND/WORK.
+
+    Обработка временных фильтров, смен состояний и запись в БД
+    выполняются общим process_machine_state().
+    """
+
+    signal_valid = bool(vars.dost) and vars.result_in is not None
+
+    detected_state = None
+
+    if signal_valid:
+        # Первый достоверный sample заполняет весь фильтр,
+        # чтобы начальные нули не искажали состояние.
+        if vars.signal_init:
+            vars.v1 = vars.result_in
+            vars.v2 = vars.result_in
+            vars.v3 = vars.result_in
+            vars.v4 = vars.result_in
+            vars.v5 = vars.result_in
+
+            vars.signal_init = False
+
+        else:
+            vars.v5 = vars.v4
+            vars.v4 = vars.v3
+            vars.v3 = vars.v2
+            vars.v2 = vars.v1
+            vars.v1 = vars.result_in
+
+        vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5) / 5
+
+        if vars.result <= vars.gr_stand:
+            detected_state = 1  # OFF
+
+        elif vars.result < vars.gr_work:
+            detected_state = 2  # STAND
+
+        else:
+            detected_state = 3  # WORK
+
+    process_machine_state(
+        vars,
+        detected_state=detected_state,
+        signal_valid=signal_valid,
+    )
+
 
 def r_level_timeout_v2(vars):
-    '''
+    """
     обработка аналогового сигнала источника
     по бегущему среднему
     с техпроcтоем
-    '''
+    """
     # -------------------------
-    #--------- args: ----------
+    # --------- args: ----------
     # -------------------------
     # 'm_id'                                                          id станка
     # 'result_in':'канал_станка.resultIn',                            вход от источника
@@ -59,19 +115,22 @@ def r_level_timeout_v2(vars):
     db_write_flag = False
     result_in_error = False
     na_state = False
-    
 
     if vars.stop_signal and vars.saved_state is not None:
-        logger.log(
-            'PROG', f' {vars.m_id}  !!    get stop signal       !!')
-        dc.db_put_state(vars.db_queue,
-                        {'id': vars.m_id,
-                         'project_id': vars.project_id,
-                         'time': vars.current_state_time.strftime("%Y-%m-%d %H:%M:%S"),
-                         'state': vars.current_state,
-                         # 02/08 (was current_state_time)
-                         'length': int(round((time_now-vars.current_state_time).total_seconds()))
-                         })
+        logger.log("PROG", f" {vars.m_id}  !!    get stop signal       !!")
+        dc.db_put_state(
+            vars.db_queue,
+            {
+                "id": vars.m_id,
+                "project_id": vars.project_id,
+                "time": vars.current_state_time.strftime("%Y-%m-%d %H:%M:%S"),
+                "state": vars.current_state,
+                # 02/08 (was current_state_time)
+                "length": int(
+                    round((time_now - vars.current_state_time).total_seconds())
+                ),
+            },
+        )
 
     #  если нет источника или входящий результат пустой массив
     if vars.result_in is None:
@@ -81,7 +140,7 @@ def r_level_timeout_v2(vars):
         vars.not_dost_counter += 1
         if vars.not_dost_counter > vars.dost_timeout:
             na_state = True
-            vars.not_dost_counter = vars.dost_timeout+1
+            vars.not_dost_counter = vars.dost_timeout + 1
         else:
             return
     else:
@@ -100,32 +159,32 @@ def r_level_timeout_v2(vars):
         vars.v3 = vars.v2
         vars.v2 = vars.v1
         vars.v1 = vars.result_in
-        vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5)/5
-    # if not result_in_error and vars.dost:
-    #     vars.v10 = vars.v9
-    #     vars.v9 = vars.v8
-    #     vars.v8 = vars.v7
-    #     vars.v7 = vars.v6
-    #     vars.v6 = vars.v5
-    #     vars.v5 = vars.v4
-    #     vars.v4 = vars.v3
-    #     vars.v3 = vars.v2
-    #     vars.v2 = vars.v1
-    #     vars.v1 = vars.result_in
-    #     vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5 + vars.v6 + vars.v7 + vars.v8 + vars.v9 + vars.v10)/10
-# !!!! ------------- dev-------------------        
+        vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5) / 5
+        # if not result_in_error and vars.dost:
+        #     vars.v10 = vars.v9
+        #     vars.v9 = vars.v8
+        #     vars.v8 = vars.v7
+        #     vars.v7 = vars.v6
+        #     vars.v6 = vars.v5
+        #     vars.v5 = vars.v4
+        #     vars.v4 = vars.v3
+        #     vars.v3 = vars.v2
+        #     vars.v2 = vars.v1
+        #     vars.v1 = vars.result_in
+        #     vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5 + vars.v6 + vars.v7 + vars.v8 + vars.v9 + vars.v10)/10
+        # !!!! ------------- dev-------------------
         # vars.result = vars.result_in
-# !!!! ------------- dev-------------------        
+        # !!!! ------------- dev-------------------
         result = vars.result
         if result <= vars.gr_stand:  # откл
             state = 1
         elif result > vars.gr_stand and result < vars.gr_work:  # простой
             state = 2
-        else:                   # работа
+        else:  # работа
             state = 3
     else:
         state = 0
-    
+
     if vars.init:
         vars.init = False
         vars.current_state = state
@@ -134,12 +193,13 @@ def r_level_timeout_v2(vars):
         vars.saved_time = time_now
         vars.saved_length = 0
         vars.was_write_init = False
-        
-        
+
     # если меняется интервал или принудительная инициализации записи
     if state != vars.current_state or vars.write_init or dostChangeFlag:
-        logger.log('PROG', 
-                   f'{vars.m_id} change state to {state}, signal={vars.result} processing...')
+        logger.log(
+            "PROG",
+            f"{vars.m_id} change state to {state}, signal={vars.result} processing...",
+        )
         if na_state:
             state = 0  # NA
         # выставляем биты состояния статуса для доступа по модбас для внешних клиентов
@@ -160,182 +220,211 @@ def r_level_timeout_v2(vars):
         if vars.write_init or na_state:  # если форсированная запись или статус NA
             # задаем отрезок для записи: текущий статус до смены
             if vars.buffered:
-                vars.saved_length = (
-                    time_now - vars.saved_time).total_seconds()
+                vars.saved_length = (time_now - vars.saved_time).total_seconds()
             else:
                 vars.saved_state = vars.current_state
                 vars.saved_time = vars.current_state_time  # аналогично время
                 # и длительность
-                vars.saved_length = (
-                    time_now - vars.current_state_time).total_seconds()
+                vars.saved_length = (time_now - vars.current_state_time).total_seconds()
             vars.current_state = state  # задает текущий отрезок: статус
             vars.current_state_time = time_now  # задает текущий отрезок: время
-            vars.split_idle = True # сигнал разделить текущий простой
+            vars.split_idle = True  # сигнал разделить текущий простой
             db_write_flag = True
-            vars.buffered = False									    		# если отрезок был подвешен - сбрасываем флаг
-        else: # Если смена статуса
-             # Если техпростой еще не закончился но сменился статус
+            vars.buffered = False  # если отрезок был подвешен - сбрасываем флаг
+        else:  # Если смена статуса
+            # Если техпростой еще не закончился но сменился статус
             if vars.current_state == 3:
                 section_timeout = vars.work_timeout
             else:
                 section_timeout = vars.tech_timeout
-            if round(
-                    (time_now - vars.current_state_time).total_seconds()
-                    ) <= section_timeout:
-            # если закончившийся отрезок меньше таймаута
-            # статус меняется до таймаута
-                if state == 3:  
-                # если сейчас Работа
-                    if vars.saved_state == 3: 
-                    # если краткий останов (была работа и сейчас работа)
-                    # сохраненный отрезок увеличивается на длину буфера
+            if (
+                round((time_now - vars.current_state_time).total_seconds())
+                <= section_timeout
+            ):
+                # если закончившийся отрезок меньше таймаута
+                # статус меняется до таймаута
+                if state == 3:
+                    # если сейчас Работа
+                    if vars.saved_state == 3:
+                        # если краткий останов (была работа и сейчас работа)
+                        # сохраненный отрезок увеличивается на длину буфера
                         vars.buffered = False  # сбрасыватся буфер
                         vars.current_state_time = vars.saved_time  # становится текущим
                         vars.current_state = vars.saved_state  # подвешенный отрезок
-                        vars.saved_length += (time_now-
-                                    vars.current_state_time).total_seconds()
-                    else:  
-                    # если перед текущей работой был любой простой 
-                    # в буфер
+                        vars.saved_length += (
+                            time_now - vars.current_state_time
+                        ).total_seconds()
+                    else:
+                        # если перед текущей работой был любой простой
+                        # в буфер
                         vars.saved_state = vars.current_state
                         vars.saved_time = vars.current_state_time
                         vars.saved_length = (
-                            time_now-vars.current_state_time).total_seconds()
-                        vars.buffered = True       # состояние  буферизируется
-                        vars.current_state = state      # формируется буферизированный новый отрезок
+                            time_now - vars.current_state_time
+                        ).total_seconds()
+                        vars.buffered = True  # состояние  буферизируется
+                        vars.current_state = (
+                            state  # формируется буферизированный новый отрезок
+                        )
                         vars.current_state_time = time_now
-                else:   
-                # Если сейчас не Работа
-                    if vars.current_state != 3 and vars.saved_state !=3:
-                    # не было работы
-                    # ...-окл_короткий-простой - сразу пишем откл_короткий
+                else:
+                    # Если сейчас не Работа
+                    if vars.current_state != 3 and vars.saved_state != 3:
+                        # не было работы
+                        # ...-окл_короткий-простой - сразу пишем откл_короткий
                         vars.saved_length = (
-                            time_now-vars.current_state_time).total_seconds()
+                            time_now - vars.current_state_time
+                        ).total_seconds()
                         vars.saved_state = vars.current_state
                         vars.saved_time = vars.current_state_time
-                        vars.current_state = state # формируется новый буферизированный отрезок
+                        vars.current_state = (
+                            state  # формируется новый буферизированный отрезок
+                        )
                         vars.current_state_time = time_now
-                        vars.buffered = False    #  буферизированный отрезок сбрасывается
+                        vars.buffered = False  #  буферизированный отрезок сбрасывается
                         db_write_flag = True  # сразу пишем отрезок
                     else:
-                        if vars.saved_state == state: 
-                        # если вернулось в то же состояние - curent=save
-                        # длина 
+                        if vars.saved_state == state:
+                            # если вернулось в то же состояние - curent=save
+                            # длина
                             vars.current_state = state
                             vars.current_state_time = vars.saved_time
                             vars.saved_length = (
-                                time_now-vars.current_state_time).total_seconds()
+                                time_now - vars.current_state_time
+                            ).total_seconds()
                             vars.buffered = False
-                        else:   
-                        # если состояние изменилось 
-                        # (простой-работа(короткая)-откл)
-                        # save=curent+save пишем save
-                            # к сохраненному прибавляется буферизированный 
+                        else:
+                            # если состояние изменилось
+                            # (простой-работа(короткая)-откл)
+                            # save=curent+save пишем save
+                            # к сохраненному прибавляется буферизированный
                             vars.saved_length += (
-                                time_now-vars.current_state_time).total_seconds()
-                            vars.current_state = state # формируется новый буферизированный отрезок
+                                time_now - vars.current_state_time
+                            ).total_seconds()
+                            vars.current_state = (
+                                state  # формируется новый буферизированный отрезок
+                            )
                             vars.current_state_time = time_now
-                            vars.buffered = False    #  буферизированный отрезок сбрасывается
+                            vars.buffered = (
+                                False  #  буферизированный отрезок сбрасывается
+                            )
                             db_write_flag = True  # сразу пишем отрезок
-                            vars.current_state = state # формируется новый буферизированный отрезок
+                            vars.current_state = (
+                                state  # формируется новый буферизированный отрезок
+                            )
                             vars.current_state_time = time_now
-                            
-            else:   
-            # если закончившийся отрезок больше таймаута
-            # статус меняется после таймаута
+
+            else:
+                # если закончившийся отрезок больше таймаута
+                # статус меняется после таймаута
                 vars.saved_state = vars.current_state
-                vars.saved_length = (
-                    time_now-vars.current_state_time).total_seconds()
+                vars.saved_length = (time_now - vars.current_state_time).total_seconds()
                 # vars.saved_length = vars.saved_length + \
                 #     (time_now-vars.current_state_time).total_seconds()
-                if vars.was_write_init:  # если писали по сигналу write_init обновляем saved_time
+                if (
+                    vars.was_write_init
+                ):  # если писали по сигналу write_init обновляем saved_time
                     vars.saved_time = vars.current_state_time
-                
-                vars.current_state = state          # формируется новый буферизированный отрезок
-                vars.current_state_time = time_now  # формируется новый буферизированный отрезок
+
+                vars.current_state = state  # формируется новый буферизированный отрезок
+                vars.current_state_time = (
+                    time_now  # формируется новый буферизированный отрезок
+                )
                 vars.was_write_init = False
                 # пишем сразу если откл - хх
                 if vars.current_state in [0, 1, 2] and vars.saved_state in [0, 1, 2]:
-                    vars.buffered = False # не ждем таймаут,  
+                    vars.buffered = False  # не ждем таймаут,
                     db_write_flag = True  # сразу пишем отрезок
-                else: # если с простоя в работу пишем сразу
-                    vars.buffered = True # есть буферизированный отрезок (ждем таймаут и пишем его)
-                
-            
+                else:  # если с простоя в работу пишем сразу
+                    vars.buffered = (
+                        True  # есть буферизированный отрезок (ждем таймаут и пишем его)
+                    )
+
     if vars.buffered:
         # если есть отрезок ожидающий записи - пишем его по прошествии min_length
         # if vars.state == 3:
-        # 21/06  
+        # 21/06
         if vars.current_state == 3:
             section_timeout = vars.work_timeout
         else:
             section_timeout = vars.tech_timeout
-            if vars.cause_id is not None and \
-                vars.cause_id != settings.TECH_IDLE_ID and \
-                vars.saved_state==3:
+            if (
+                vars.cause_id is not None
+                and vars.cause_id != settings.TECH_IDLE_ID
+                and vars.saved_state == 3
+            ):
                 # vars.cause_id != settings.NOT_CHEKED_CAUSE and \
-            # если есть отрезок ожидающий записи и была работа, сейчас не работа
-            # и указана причина не техпростой - пишем буфер
-                logger.log('PROG', f'{vars.m_id} reset buffer  with cause_id={vars.cause_id}')
+                # если есть отрезок ожидающий записи и была работа, сейчас не работа
+                # и указана причина не техпростой - пишем буфер
+                logger.log(
+                    "PROG", f"{vars.m_id} reset buffer  with cause_id={vars.cause_id}"
+                )
                 db_write_flag = True
                 vars.buffered = False
                 vars.current_state = state
-                
-            
-        if round(
-                (time_now-vars.current_state_time).total_seconds()
-                ) >= section_timeout:
+
+        if (
+            round((time_now - vars.current_state_time).total_seconds())
+            >= section_timeout
+        ):
             db_write_flag = True
             vars.buffered = False
-    
+
     # пока оставить для совместимости аргументов, потом убрать
     vars.state = vars.current_state
     # vars.state = state
-    
+
     if db_write_flag:
-        
         vars.write_init = False  # сбрасываем флаг инициализации записи если был 1
         if vars.saved_length > settings.MIN_STORED_IDLE_LENGTH:
             if vars.saved_state is not None:
                 print(
-                f'{colors.CBEIGEBG2}machime {vars.m_id} \
+                    f"{colors.CBEIGEBG2}machime {vars.m_id} \
                 project_id: {vars.project_id},\
-                time: {vars.saved_time.strftime("%Y-%m-%d %H:%M:%S")},\
+                time: {vars.saved_time.strftime('%Y-%m-%d %H:%M:%S')},\
                 state: {vars.saved_state},\
                 length: {int(round(vars.saved_length))}\
-                {colors.CEND}')
-                logger.log('PROG',
-                f'{vars.m_id} to DB_{vars.project_id}, time: {vars.saved_time.strftime("%y-%m-%d %H:%M:%S")}, state: {vars.saved_state}, length: {int(round(vars.saved_length))}')
-            
-                dc.db_put_state(vars.db_queue,
-                                {'id': vars.m_id,
-                                    'project_id': vars.project_id,
-                                    'time': vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
-                                    'state': vars.saved_state,
-                                    'length': int(round(vars.saved_length))
-                                 })
+                {colors.CEND}"
+                )
+                logger.log(
+                    "PROG",
+                    f"{vars.m_id} to DB_{vars.project_id}, time: {vars.saved_time.strftime('%y-%m-%d %H:%M:%S')}, state: {vars.saved_state}, length: {int(round(vars.saved_length))}",
+                )
+
+                dc.db_put_state(
+                    vars.db_queue,
+                    {
+                        "id": vars.m_id,
+                        "project_id": vars.project_id,
+                        "time": vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "state": vars.saved_state,
+                        "length": int(round(vars.saved_length)),
+                    },
+                )
         else:
             print(
-            f'{colors.CREDBG}machime {vars.m_id} \
+                f"{colors.CREDBG}machime {vars.m_id} \
                 seection.length < {settings.MIN_STORED_IDLE_LENGTH}s, \
-                time: {vars.saved_time.strftime("%Y-%m-%d %H:%M:%S")}, \
-                state:{vars.saved_state}, length {int(round(vars.saved_length))} {colors.CEND}')
-                
-        vars.saved_length = 0   
+                time: {vars.saved_time.strftime('%Y-%m-%d %H:%M:%S')}, \
+                state:{vars.saved_state}, length {int(round(vars.saved_length))} {colors.CEND}"
+            )
+
+        vars.saved_length = 0
         vars.saved_time = vars.current_state_time
         vars.saved_state = vars.current_state
         db_write_flag = False
 
+
 def r_level_timeout_2signal(vars):
-    '''
+    """
     обработка аналогового сигнала источника
     по 2м входным аналоговыми сигналам
     1 - простой/откл граница gr_stand
     2 - простой/работа граница gr_work
     с техпроcтоем
-    '''
+    """
     # -------------------------
-    #--------- args: ----------
+    # --------- args: ----------
     # -------------------------
     # 'm_id'                                                          id станка
     # 'signal1':'канал_станка.resultIn',                            вход от источника
@@ -382,16 +471,20 @@ def r_level_timeout_2signal(vars):
     dost = vars.dost and vars.dost2
 
     if vars.stop_signal and vars.saved_state is not None:
-        logger.log(
-            'PROG', f' {vars.m_id}  !!    get stop signal       !!')
-        dc.db_put_state(vars.db_queue,
-                        {'id': vars.m_id,
-                         'project_id': vars.project_id,
-                         'time': vars.current_state_time.strftime("%Y-%m-%d %H:%M:%S"),
-                         'state': vars.current_state,
-                         # 02/08 (was current_state_time)
-                         'length': int(round((time_now-vars.current_state_time).total_seconds()))
-                         })
+        logger.log("PROG", f" {vars.m_id}  !!    get stop signal       !!")
+        dc.db_put_state(
+            vars.db_queue,
+            {
+                "id": vars.m_id,
+                "project_id": vars.project_id,
+                "time": vars.current_state_time.strftime("%Y-%m-%d %H:%M:%S"),
+                "state": vars.current_state,
+                # 02/08 (was current_state_time)
+                "length": int(
+                    round((time_now - vars.current_state_time).total_seconds())
+                ),
+            },
+        )
 
     #  если нет источника или входящий результат пустой массив
     if vars.signal1 is None or vars.signal2 is None:
@@ -401,7 +494,7 @@ def r_level_timeout_2signal(vars):
         vars.not_dost_counter += 1
         if vars.not_dost_counter > vars.dost_timeout:
             na_state = True
-            vars.not_dost_counter = vars.dost_timeout+1
+            vars.not_dost_counter = vars.dost_timeout + 1
         else:
             return
     else:
@@ -418,7 +511,7 @@ def r_level_timeout_2signal(vars):
         signal1 = vars.signal1 > vars.gr_stand
         signal2 = vars.signal2 > vars.gr_work
     else:
-        if not na_state:                           # если ждем NA_state берем сигналы из предыдущих
+        if not na_state:  # если ждем NA_state берем сигналы из предыдущих
             signal1 = 1 if vars.state != 0 else 0
             signal2 = 1 if vars.state == 3 else 0
         else:
@@ -426,7 +519,7 @@ def r_level_timeout_2signal(vars):
             signal2 = 0
     OFF_state = not signal1
     WORK_state = signal2
-    state = (not na_state) * (OFF_state + (not OFF_state)*(2+WORK_state))
+    state = (not na_state) * (OFF_state + (not OFF_state) * (2 + WORK_state))
     # vars.state = state
 
     if vars.init:
@@ -437,12 +530,13 @@ def r_level_timeout_2signal(vars):
         vars.saved_time = time_now
         vars.saved_length = 0
         vars.was_write_init = False
-        
-        
+
     # если меняется интервал или принудительная инициализации записи
     if state != vars.current_state or vars.write_init or dostChangeFlag:
-        logger.log('PROG', 
-                   f'{vars.m_id} change state to {state}, signal2={vars.signal2} processing...')
+        logger.log(
+            "PROG",
+            f"{vars.m_id} change state to {state}, signal2={vars.signal2} processing...",
+        )
         if na_state:
             state = 0  # NA
         # выставляем биты состояния статуса для доступа по модбас для внешних клиентов
@@ -463,194 +557,221 @@ def r_level_timeout_2signal(vars):
         if vars.write_init or na_state:  # если форсированная запись или статус NA
             # задаем отрезок для записи: текущий статус до смены
             if vars.buffered:
-                vars.saved_length = (
-                    time_now - vars.saved_time).total_seconds()
+                vars.saved_length = (time_now - vars.saved_time).total_seconds()
             else:
                 vars.saved_state = vars.current_state
                 vars.saved_time = vars.current_state_time  # аналогично время
                 # и длительность
-                vars.saved_length = (
-                    time_now - vars.current_state_time).total_seconds()
+                vars.saved_length = (time_now - vars.current_state_time).total_seconds()
             vars.current_state = state  # задает текущий отрезок: статус
             vars.current_state_time = time_now  # задает текущий отрезок: время
-            vars.split_idle = True # сигнал разделить текущий простой
+            vars.split_idle = True  # сигнал разделить текущий простой
             db_write_flag = True
-            vars.buffered = False									    		# если отрезок был подвешен - сбрасываем флаг
-        else: # Если смена статуса
-             # Если техпростой еще не закончился но сменился статус
+            vars.buffered = False  # если отрезок был подвешен - сбрасываем флаг
+        else:  # Если смена статуса
+            # Если техпростой еще не закончился но сменился статус
             if vars.current_state == 3:
                 section_timeout = vars.work_timeout
             else:
                 section_timeout = vars.tech_timeout
-            if round(
-                    (time_now - vars.current_state_time).total_seconds()
-                    ) <= section_timeout:
-            # если закончившийся отрезок меньше таймаута
-            # статус меняется до таймаута
-                if state == 3:  
-                # если сейчас Работа
-                    if vars.saved_state == 3: 
-                    # если краткий останов (была работа и сейчас работа)
-                    # сохраненный отрезок увеличивается на длину буфера
+            if (
+                round((time_now - vars.current_state_time).total_seconds())
+                <= section_timeout
+            ):
+                # если закончившийся отрезок меньше таймаута
+                # статус меняется до таймаута
+                if state == 3:
+                    # если сейчас Работа
+                    if vars.saved_state == 3:
+                        # если краткий останов (была работа и сейчас работа)
+                        # сохраненный отрезок увеличивается на длину буфера
                         vars.buffered = False  # сбрасыватся буфер
                         vars.current_state_time = vars.saved_time  # становится текущим
                         vars.current_state = vars.saved_state  # подвешенный отрезок
-                        vars.saved_length += (time_now-
-                                    vars.current_state_time).total_seconds()
-                    else:  
-                    # если перед текущей работой был любой простой 
-                    # в буфер
+                        vars.saved_length += (
+                            time_now - vars.current_state_time
+                        ).total_seconds()
+                    else:
+                        # если перед текущей работой был любой простой
+                        # в буфер
                         vars.saved_state = vars.current_state
                         vars.saved_time = vars.current_state_time
                         vars.saved_length = (
-                            time_now-vars.current_state_time).total_seconds()
-                        vars.buffered = True       # состояние  буферизируется
-                        vars.current_state = state      # формируется буферизированный новый отрезок
+                            time_now - vars.current_state_time
+                        ).total_seconds()
+                        vars.buffered = True  # состояние  буферизируется
+                        vars.current_state = (
+                            state  # формируется буферизированный новый отрезок
+                        )
                         vars.current_state_time = time_now
-                else:   
-                # Если сейчас не Работа
-                    if vars.current_state != 3 and vars.saved_state !=3:
-                    # не было работы
-                    # ...-окл_короткий-простой - сразу пишем откл_короткий
+                else:
+                    # Если сейчас не Работа
+                    if vars.current_state != 3 and vars.saved_state != 3:
+                        # не было работы
+                        # ...-окл_короткий-простой - сразу пишем откл_короткий
                         vars.saved_length = (
-                            time_now-vars.current_state_time).total_seconds()
+                            time_now - vars.current_state_time
+                        ).total_seconds()
                         vars.saved_state = vars.current_state
                         vars.saved_time = vars.current_state_time
-                        vars.current_state = state # формируется новый буферизированный отрезок
+                        vars.current_state = (
+                            state  # формируется новый буферизированный отрезок
+                        )
                         vars.current_state_time = time_now
-                        vars.buffered = False    #  буферизированный отрезок сбрасывается
+                        vars.buffered = False  #  буферизированный отрезок сбрасывается
                         db_write_flag = True  # сразу пишем отрезок
                     else:
-                        if vars.saved_state == state: 
-                        # если вернулось в то же состояние - curent=save
-                        # длина 
+                        if vars.saved_state == state:
+                            # если вернулось в то же состояние - curent=save
+                            # длина
                             vars.current_state = state
                             vars.current_state_time = vars.saved_time
                             vars.saved_length = (
-                                time_now-vars.current_state_time).total_seconds()
+                                time_now - vars.current_state_time
+                            ).total_seconds()
                             vars.buffered = False
-                        else:   
-                        # если состояние изменилось 
-                        # (простой-работа(короткая)-откл)
-                        # save=curent+save пишем save
-                            # к сохраненному прибавляется буферизированный 
+                        else:
+                            # если состояние изменилось
+                            # (простой-работа(короткая)-откл)
+                            # save=curent+save пишем save
+                            # к сохраненному прибавляется буферизированный
                             vars.saved_length += (
-                                time_now-vars.current_state_time).total_seconds()
-                            vars.current_state = state # формируется новый буферизированный отрезок
+                                time_now - vars.current_state_time
+                            ).total_seconds()
+                            vars.current_state = (
+                                state  # формируется новый буферизированный отрезок
+                            )
                             vars.current_state_time = time_now
-                            vars.buffered = False    #  буферизированный отрезок сбрасывается
+                            vars.buffered = (
+                                False  #  буферизированный отрезок сбрасывается
+                            )
                             db_write_flag = True  # сразу пишем отрезок
-                            vars.current_state = state # формируется новый буферизированный отрезок
+                            vars.current_state = (
+                                state  # формируется новый буферизированный отрезок
+                            )
                             vars.current_state_time = time_now
-                            
-            else:   
-            # если закончившийся отрезок больше таймаута
-            # статус меняется после таймаута
+
+            else:
+                # если закончившийся отрезок больше таймаута
+                # статус меняется после таймаута
                 vars.saved_state = vars.current_state
-                vars.saved_length = (
-                    time_now-vars.current_state_time).total_seconds()
+                vars.saved_length = (time_now - vars.current_state_time).total_seconds()
                 # vars.saved_length = vars.saved_length + \
                 #     (time_now-vars.current_state_time).total_seconds()
-                if vars.was_write_init:  # если писали по сигналу write_init обновляем saved_time
+                if (
+                    vars.was_write_init
+                ):  # если писали по сигналу write_init обновляем saved_time
                     vars.saved_time = vars.current_state_time
-                
-                vars.current_state = state          # формируется новый буферизированный отрезок
-                vars.current_state_time = time_now  # формируется новый буферизированный отрезок
+
+                vars.current_state = state  # формируется новый буферизированный отрезок
+                vars.current_state_time = (
+                    time_now  # формируется новый буферизированный отрезок
+                )
                 vars.was_write_init = False
                 # пишем сразу если откл - хх
                 if vars.current_state in [0, 1, 2] and vars.saved_state in [0, 1, 2]:
-                    vars.buffered = False # не ждем таймаут,  
+                    vars.buffered = False  # не ждем таймаут,
                     db_write_flag = True  # сразу пишем отрезок
-                else: # если с простоя в работу пишем сразу
-                    vars.buffered = True # есть буферизированный отрезок (ждем таймаут и пишем его)
-                
-            
+                else:  # если с простоя в работу пишем сразу
+                    vars.buffered = (
+                        True  # есть буферизированный отрезок (ждем таймаут и пишем его)
+                    )
+
     if vars.buffered:
         # если есть отрезок ожидающий записи - пишем его по прошествии min_length
         # if vars.state == 3:
-        # 21/06  
+        # 21/06
         if vars.current_state == 3:
             section_timeout = vars.work_timeout
         else:
             section_timeout = vars.tech_timeout
-            if vars.cause_id is not None and \
-                vars.cause_id != settings.TECH_IDLE_ID and \
-                vars.saved_state==3:
+            if (
+                vars.cause_id is not None
+                and vars.cause_id != settings.TECH_IDLE_ID
+                and vars.saved_state == 3
+            ):
                 # vars.cause_id != settings.NOT_CHEKED_CAUSE and \
-            # если есть отрезок ожидающий записи и была работа, сейчас не работа
-            # и указана причина не техпростой - пишем буфер
-                logger.log('PROG', f'{vars.m_id} reset buffer  with cause_id={vars.cause_id}')
+                # если есть отрезок ожидающий записи и была работа, сейчас не работа
+                # и указана причина не техпростой - пишем буфер
+                logger.log(
+                    "PROG", f"{vars.m_id} reset buffer  with cause_id={vars.cause_id}"
+                )
                 db_write_flag = True
                 vars.buffered = False
                 vars.current_state = state
-                
-            
-        if round(
-                (time_now-vars.current_state_time).total_seconds()
-                ) >= section_timeout:
+
+        if (
+            round((time_now - vars.current_state_time).total_seconds())
+            >= section_timeout
+        ):
             db_write_flag = True
             vars.buffered = False
-    
+
     # пока оставить для совместимости аргументов, потом убрать
     vars.state = vars.current_state
     # vars.state = state
-    
+
     if db_write_flag:
-        
         vars.write_init = False  # сбрасываем флаг инициализации записи если был 1
         if vars.saved_length > settings.MIN_STORED_IDLE_LENGTH:
             if vars.saved_state is not None:
                 print(
-                f'{colors.CBEIGEBG2}machime {vars.m_id} \
+                    f"{colors.CBEIGEBG2}machime {vars.m_id} \
                 project_id: {vars.project_id},\
-                time: {vars.saved_time.strftime("%Y-%m-%d %H:%M:%S")},\
+                time: {vars.saved_time.strftime('%Y-%m-%d %H:%M:%S')},\
                 state: {vars.saved_state},\
                 length: {int(round(vars.saved_length))}\
-                {colors.CEND}')
-                logger.log('PROG',
-                f'{vars.m_id} to DB_{vars.project_id}, time: {vars.saved_time.strftime("%y-%m-%d %H:%M:%S")}, state: {vars.saved_state}, length: {int(round(vars.saved_length))}')
-            
-                dc.db_put_state(vars.db_queue,
-                                {'id': vars.m_id,
-                                    'project_id': vars.project_id,
-                                    'time': vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
-                                    'state': vars.saved_state,
-                                    'length': int(round(vars.saved_length))
-                                 })
+                {colors.CEND}"
+                )
+                logger.log(
+                    "PROG",
+                    f"{vars.m_id} to DB_{vars.project_id}, time: {vars.saved_time.strftime('%y-%m-%d %H:%M:%S')}, state: {vars.saved_state}, length: {int(round(vars.saved_length))}",
+                )
+
+                dc.db_put_state(
+                    vars.db_queue,
+                    {
+                        "id": vars.m_id,
+                        "project_id": vars.project_id,
+                        "time": vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "state": vars.saved_state,
+                        "length": int(round(vars.saved_length)),
+                    },
+                )
         else:
             print(
-            f'{colors.CREDBG}machime {vars.m_id} \
+                f"{colors.CREDBG}machime {vars.m_id} \
                 seection.length < {settings.MIN_STORED_IDLE_LENGTH}s, \
-                time: {vars.saved_time.strftime("%Y-%m-%d %H:%M:%S")}, \
-                state:{vars.saved_state}, length {int(round(vars.saved_length))} {colors.CEND}')
-                
-        vars.saved_length = 0   
+                time: {vars.saved_time.strftime('%Y-%m-%d %H:%M:%S')}, \
+                state:{vars.saved_state}, length {int(round(vars.saved_length))} {colors.CEND}"
+            )
+
+        vars.saved_length = 0
         vars.saved_time = vars.current_state_time
         vars.saved_state = vars.current_state
         db_write_flag = False
 
 
-
 def db_logger(vars):
-    sql = 'insert into db_logger values (%s, %s, %s, %s, %s)'
+    sql = "insert into db_logger values (%s, %s, %s, %s, %s)"
     params = (
         vars.mch_id,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         vars.result_in,
         vars.result,
-        vars.current_state
+        vars.current_state,
     )
     dc.insert_sql(vars.db_queue, sql, params)
-    
-    
+
+
 def r_level_timeout_OROX(vars):
-    '''
+    """
     обработка 2-х аналоговых сигналов источника (станок ОРОКС)
     по бегущему среднему
     с техпроcтоем
-    '''
+    """
     # -------------------------
-    #--------- args: ----------
+    # --------- args: ----------
     # -------------------------
     # 'm_id'                                                          id станка
     # 'result_in':'канал_станка.result_in',                            вход от источника
@@ -699,19 +820,22 @@ def r_level_timeout_OROX(vars):
     db_write_flag = False
     result_in_error = False
     na_state = False
-    
 
     if vars.stop_signal and vars.saved_state is not None:
-        logger.log(
-            'PROG', f' {vars.m_id}  !!    get stop signal       !!')
-        dc.db_put_state(vars.db_queue,
-                        {'id': vars.m_id,
-                         'project_id': vars.project_id,
-                         'time': vars.current_state_time.strftime("%Y-%m-%d %H:%M:%S"),
-                         'state': vars.current_state,
-                         # 02/08 (was current_state_time)
-                         'length': int(round((time_now-vars.current_state_time).total_seconds()))
-                         })
+        logger.log("PROG", f" {vars.m_id}  !!    get stop signal       !!")
+        dc.db_put_state(
+            vars.db_queue,
+            {
+                "id": vars.m_id,
+                "project_id": vars.project_id,
+                "time": vars.current_state_time.strftime("%Y-%m-%d %H:%M:%S"),
+                "state": vars.current_state,
+                # 02/08 (was current_state_time)
+                "length": int(
+                    round((time_now - vars.current_state_time).total_seconds())
+                ),
+            },
+        )
 
     #  если нет источника или входящий результат пустой массив
     if vars.result_in is None or vars.s2 is None:
@@ -721,7 +845,7 @@ def r_level_timeout_OROX(vars):
         vars.not_dost_counter += 1
         if vars.not_dost_counter > vars.dost_timeout:
             na_state = True
-            vars.not_dost_counter = vars.dost_timeout+1
+            vars.not_dost_counter = vars.dost_timeout + 1
         else:
             return
     else:
@@ -745,45 +869,62 @@ def r_level_timeout_OROX(vars):
         vars.v3 = vars.v2
         vars.v2 = vars.v1
         vars.v1 = vars.result_in
-        result1 = vars.k1 * (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5 + vars.v6 + vars.v7 + vars.v8 + vars.v9 + vars.v10)/10
-        
+        result1 = (
+            vars.k1
+            * (
+                vars.v1
+                + vars.v2
+                + vars.v3
+                + vars.v4
+                + vars.v5
+                + vars.v6
+                + vars.v7
+                + vars.v8
+                + vars.v9
+                + vars.v10
+            )
+            / 10
+        )
+
         vars.v2_5 = vars.v2_4
         vars.v2_4 = vars.v2_3
         vars.v2_3 = vars.v2_2
         vars.v2_2 = vars.v2_1
         vars.v2_1 = vars.s2
-        result2 = vars.k2 * (vars.v2_1 + vars.v2_2 + vars.v2_3 + vars.v2_4 + vars.v2_5)/5
+        result2 = (
+            vars.k2 * (vars.v2_1 + vars.v2_2 + vars.v2_3 + vars.v2_4 + vars.v2_5) / 5
+        )
         if result1 > 0 or result2 > 0:
             dzero = 0.1
         else:
-            dzero = 0    
+            dzero = 0
         vars.result = dzero + (result1 * result2)
-        
-    # if not result_in_error and vars.dost:
-    #     vars.v10 = vars.v9
-    #     vars.v9 = vars.v8
-    #     vars.v8 = vars.v7
-    #     vars.v7 = vars.v6
-    #     vars.v6 = vars.v5
-    #     vars.v5 = vars.v4
-    #     vars.v4 = vars.v3
-    #     vars.v3 = vars.v2
-    #     vars.v2 = vars.v1
-    #     vars.v1 = vars.result_in
-    #     vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5 + vars.v6 + vars.v7 + vars.v8 + vars.v9 + vars.v10)/10
-# !!!! ------------- dev-------------------        
+
+        # if not result_in_error and vars.dost:
+        #     vars.v10 = vars.v9
+        #     vars.v9 = vars.v8
+        #     vars.v8 = vars.v7
+        #     vars.v7 = vars.v6
+        #     vars.v6 = vars.v5
+        #     vars.v5 = vars.v4
+        #     vars.v4 = vars.v3
+        #     vars.v3 = vars.v2
+        #     vars.v2 = vars.v1
+        #     vars.v1 = vars.result_in
+        #     vars.result = (vars.v1 + vars.v2 + vars.v3 + vars.v4 + vars.v5 + vars.v6 + vars.v7 + vars.v8 + vars.v9 + vars.v10)/10
+        # !!!! ------------- dev-------------------
         # vars.result = vars.result_in
-# !!!! ------------- dev-------------------        
+        # !!!! ------------- dev-------------------
         result = vars.result
         if result <= vars.gr_stand:  # откл
             state = 1
         elif result > vars.gr_stand and result < vars.gr_work:  # простой
             state = 2
-        else:                   # работа
+        else:  # работа
             state = 3
     else:
         state = 0
-    
+
     if vars.init:
         vars.init = False
         vars.current_state = state
@@ -792,12 +933,13 @@ def r_level_timeout_OROX(vars):
         vars.saved_time = time_now
         vars.saved_length = 0
         vars.was_write_init = False
-        
-        
+
     # если меняется интервал или принудительная инициализации записи
     if state != vars.current_state or vars.write_init or dostChangeFlag:
-        logger.log('PROG', 
-                   f'{vars.m_id} change state to {state}, signal={vars.result} processing...')
+        logger.log(
+            "PROG",
+            f"{vars.m_id} change state to {state}, signal={vars.result} processing...",
+        )
         if na_state:
             state = 0  # NA
         # выставляем биты состояния статуса для доступа по модбас для внешних клиентов
@@ -818,168 +960,196 @@ def r_level_timeout_OROX(vars):
         if vars.write_init or na_state:  # если форсированная запись или статус NA
             # задаем отрезок для записи: текущий статус до смены
             if vars.buffered:
-                vars.saved_length = (
-                    time_now - vars.saved_time).total_seconds()
+                vars.saved_length = (time_now - vars.saved_time).total_seconds()
             else:
                 vars.saved_state = vars.current_state
                 vars.saved_time = vars.current_state_time  # аналогично время
                 # и длительность
-                vars.saved_length = (
-                    time_now - vars.current_state_time).total_seconds()
+                vars.saved_length = (time_now - vars.current_state_time).total_seconds()
             vars.current_state = state  # задает текущий отрезок: статус
             vars.current_state_time = time_now  # задает текущий отрезок: время
-            vars.split_idle = True # сигнал разделить текущий простой
+            vars.split_idle = True  # сигнал разделить текущий простой
             db_write_flag = True
-            vars.buffered = False									    		# если отрезок был подвешен - сбрасываем флаг
-        else: # Если смена статуса
-             # Если техпростой еще не закончился но сменился статус
+            vars.buffered = False  # если отрезок был подвешен - сбрасываем флаг
+        else:  # Если смена статуса
+            # Если техпростой еще не закончился но сменился статус
             if vars.current_state == 3:
                 section_timeout = vars.work_timeout
             else:
                 section_timeout = vars.tech_timeout
-            if round(
-                    (time_now - vars.current_state_time).total_seconds()
-                    ) <= section_timeout:
-            # если закончившийся отрезок меньше таймаута
-            # статус меняется до таймаута
-                if state == 3:  
-                # если сейчас Работа
-                    if vars.saved_state == 3: 
-                    # если краткий останов (была работа и сейчас работа)
-                    # сохраненный отрезок увеличивается на длину буфера
+            if (
+                round((time_now - vars.current_state_time).total_seconds())
+                <= section_timeout
+            ):
+                # если закончившийся отрезок меньше таймаута
+                # статус меняется до таймаута
+                if state == 3:
+                    # если сейчас Работа
+                    if vars.saved_state == 3:
+                        # если краткий останов (была работа и сейчас работа)
+                        # сохраненный отрезок увеличивается на длину буфера
                         vars.buffered = False  # сбрасыватся буфер
                         vars.current_state_time = vars.saved_time  # становится текущим
                         vars.current_state = vars.saved_state  # подвешенный отрезок
-                        vars.saved_length += (time_now-
-                                    vars.current_state_time).total_seconds()
-                    else:  
-                    # если перед текущей работой был любой простой 
-                    # в буфер
+                        vars.saved_length += (
+                            time_now - vars.current_state_time
+                        ).total_seconds()
+                    else:
+                        # если перед текущей работой был любой простой
+                        # в буфер
                         vars.saved_state = vars.current_state
                         vars.saved_time = vars.current_state_time
                         vars.saved_length = (
-                            time_now-vars.current_state_time).total_seconds()
-                        vars.buffered = True       # состояние  буферизируется
-                        vars.current_state = state      # формируется буферизированный новый отрезок
+                            time_now - vars.current_state_time
+                        ).total_seconds()
+                        vars.buffered = True  # состояние  буферизируется
+                        vars.current_state = (
+                            state  # формируется буферизированный новый отрезок
+                        )
                         vars.current_state_time = time_now
-                else:   
-                # Если сейчас не Работа
-                    if vars.current_state != 3 and vars.saved_state !=3:
-                    # не было работы
-                    # ...-окл_короткий-простой - сразу пишем откл_короткий
+                else:
+                    # Если сейчас не Работа
+                    if vars.current_state != 3 and vars.saved_state != 3:
+                        # не было работы
+                        # ...-окл_короткий-простой - сразу пишем откл_короткий
                         vars.saved_length = (
-                            time_now-vars.current_state_time).total_seconds()
+                            time_now - vars.current_state_time
+                        ).total_seconds()
                         vars.saved_state = vars.current_state
                         vars.saved_time = vars.current_state_time
-                        vars.current_state = state # формируется новый буферизированный отрезок
+                        vars.current_state = (
+                            state  # формируется новый буферизированный отрезок
+                        )
                         vars.current_state_time = time_now
-                        vars.buffered = False    #  буферизированный отрезок сбрасывается
+                        vars.buffered = False  #  буферизированный отрезок сбрасывается
                         db_write_flag = True  # сразу пишем отрезок
                     else:
-                        if vars.saved_state == state: 
-                        # если вернулось в то же состояние - curent=save
-                        # длина 
+                        if vars.saved_state == state:
+                            # если вернулось в то же состояние - curent=save
+                            # длина
                             vars.current_state = state
                             vars.current_state_time = vars.saved_time
                             vars.saved_length = (
-                                time_now-vars.current_state_time).total_seconds()
+                                time_now - vars.current_state_time
+                            ).total_seconds()
                             vars.buffered = False
-                        else:   
-                        # если состояние изменилось 
-                        # (простой-работа(короткая)-откл)
-                        # save=curent+save пишем save
-                            # к сохраненному прибавляется буферизированный 
+                        else:
+                            # если состояние изменилось
+                            # (простой-работа(короткая)-откл)
+                            # save=curent+save пишем save
+                            # к сохраненному прибавляется буферизированный
                             vars.saved_length += (
-                                time_now-vars.current_state_time).total_seconds()
-                            vars.current_state = state # формируется новый буферизированный отрезок
+                                time_now - vars.current_state_time
+                            ).total_seconds()
+                            vars.current_state = (
+                                state  # формируется новый буферизированный отрезок
+                            )
                             vars.current_state_time = time_now
-                            vars.buffered = False    #  буферизированный отрезок сбрасывается
+                            vars.buffered = (
+                                False  #  буферизированный отрезок сбрасывается
+                            )
                             db_write_flag = True  # сразу пишем отрезок
-                            vars.current_state = state # формируется новый буферизированный отрезок
+                            vars.current_state = (
+                                state  # формируется новый буферизированный отрезок
+                            )
                             vars.current_state_time = time_now
-                            
-            else:   
-            # если закончившийся отрезок больше таймаута
-            # статус меняется после таймаута
+
+            else:
+                # если закончившийся отрезок больше таймаута
+                # статус меняется после таймаута
                 vars.saved_state = vars.current_state
-                vars.saved_length = (
-                    time_now-vars.current_state_time).total_seconds()
+                vars.saved_length = (time_now - vars.current_state_time).total_seconds()
                 # vars.saved_length = vars.saved_length + \
                 #     (time_now-vars.current_state_time).total_seconds()
-                if vars.was_write_init:  # если писали по сигналу write_init обновляем saved_time
+                if (
+                    vars.was_write_init
+                ):  # если писали по сигналу write_init обновляем saved_time
                     vars.saved_time = vars.current_state_time
-                
-                vars.current_state = state          # формируется новый буферизированный отрезок
-                vars.current_state_time = time_now  # формируется новый буферизированный отрезок
+
+                vars.current_state = state  # формируется новый буферизированный отрезок
+                vars.current_state_time = (
+                    time_now  # формируется новый буферизированный отрезок
+                )
                 vars.was_write_init = False
                 # пишем сразу если откл - хх
                 if vars.current_state in [0, 1, 2] and vars.saved_state in [0, 1, 2]:
-                    vars.buffered = False # не ждем таймаут,  
+                    vars.buffered = False  # не ждем таймаут,
                     db_write_flag = True  # сразу пишем отрезок
-                else: # если с простоя в работу пишем сразу
-                    vars.buffered = True # есть буферизированный отрезок (ждем таймаут и пишем его)
-                
-            
+                else:  # если с простоя в работу пишем сразу
+                    vars.buffered = (
+                        True  # есть буферизированный отрезок (ждем таймаут и пишем его)
+                    )
+
     if vars.buffered:
         # если есть отрезок ожидающий записи - пишем его по прошествии min_length
         # if vars.state == 3:
-        # 21/06  
+        # 21/06
         if vars.current_state == 3:
             section_timeout = vars.work_timeout
         else:
             section_timeout = vars.tech_timeout
-            if vars.cause_id is not None and \
-                vars.cause_id != settings.TECH_IDLE_ID and \
-                vars.saved_state==3:
+            if (
+                vars.cause_id is not None
+                and vars.cause_id != settings.TECH_IDLE_ID
+                and vars.saved_state == 3
+            ):
                 # vars.cause_id != settings.NOT_CHEKED_CAUSE and \
-            # если есть отрезок ожидающий записи и была работа, сейчас не работа
-            # и указана причина не техпростой - пишем буфер
-                logger.log('PROG', f'{vars.m_id} reset buffer  with cause_id={vars.cause_id}')
+                # если есть отрезок ожидающий записи и была работа, сейчас не работа
+                # и указана причина не техпростой - пишем буфер
+                logger.log(
+                    "PROG", f"{vars.m_id} reset buffer  with cause_id={vars.cause_id}"
+                )
                 db_write_flag = True
                 vars.buffered = False
                 vars.current_state = state
-                
-            
-        if round(
-                (time_now-vars.current_state_time).total_seconds()
-                ) >= section_timeout:
+
+        if (
+            round((time_now - vars.current_state_time).total_seconds())
+            >= section_timeout
+        ):
             db_write_flag = True
             vars.buffered = False
-    
+
     # пока оставить для совместимости аргументов, потом убрать
     vars.state = vars.current_state
     # vars.state = state
-    
+
     if db_write_flag:
-        
         vars.write_init = False  # сбрасываем флаг инициализации записи если был 1
         if vars.saved_length > settings.MIN_STORED_IDLE_LENGTH:
             if vars.saved_state is not None:
                 print(
-                f'{colors.CBEIGEBG2}machime {vars.m_id} \
+                    f"{colors.CBEIGEBG2}machime {vars.m_id} \
                 project_id: {vars.project_id},\
-                time: {vars.saved_time.strftime("%Y-%m-%d %H:%M:%S")},\
+                time: {vars.saved_time.strftime('%Y-%m-%d %H:%M:%S')},\
                 state: {vars.saved_state},\
                 length: {int(round(vars.saved_length))}\
-                {colors.CEND}')
-                logger.log('PROG',
-                f'{vars.m_id} to DB_{vars.project_id}, time: {vars.saved_time.strftime("%y-%m-%d %H:%M:%S")}, state: {vars.saved_state}, length: {int(round(vars.saved_length))}')
-            
-                dc.db_put_state(vars.db_queue,
-                                {'id': vars.m_id,
-                                    'project_id': vars.project_id,
-                                    'time': vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
-                                    'state': vars.saved_state,
-                                    'length': int(round(vars.saved_length))
-                                 })
+                {colors.CEND}"
+                )
+                logger.log(
+                    "PROG",
+                    f"{vars.m_id} to DB_{vars.project_id}, time: {vars.saved_time.strftime('%y-%m-%d %H:%M:%S')}, state: {vars.saved_state}, length: {int(round(vars.saved_length))}",
+                )
+
+                dc.db_put_state(
+                    vars.db_queue,
+                    {
+                        "id": vars.m_id,
+                        "project_id": vars.project_id,
+                        "time": vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "state": vars.saved_state,
+                        "length": int(round(vars.saved_length)),
+                    },
+                )
         else:
             print(
-            f'{colors.CREDBG}machime {vars.m_id} \
+                f"{colors.CREDBG}machime {vars.m_id} \
                 seection.length < {settings.MIN_STORED_IDLE_LENGTH}s, \
-                time: {vars.saved_time.strftime("%Y-%m-%d %H:%M:%S")}, \
-                state:{vars.saved_state}, length {int(round(vars.saved_length))} {colors.CEND}')
-                
-        vars.saved_length = 0   
+                time: {vars.saved_time.strftime('%Y-%m-%d %H:%M:%S')}, \
+                state:{vars.saved_state}, length {int(round(vars.saved_length))} {colors.CEND}"
+            )
+
+        vars.saved_length = 0
         vars.saved_time = vars.current_state_time
         vars.saved_state = vars.current_state
         db_write_flag = False

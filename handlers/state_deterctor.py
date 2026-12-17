@@ -45,7 +45,7 @@ def _update_running_average_5_v2(vars) -> None:
     При первом достоверном измерении всё окно заполняется одним значением,
     чтобы начальные нули не создавали ложный OFF/STAND.
     """
-    value = vars.signal2_in
+    value = vars.signal_2_in
 
     if vars.signal_init:
         vars.v2_1 = value
@@ -62,7 +62,7 @@ def _update_running_average_5_v2(vars) -> None:
         vars.v2_2 = vars.v2_1
         vars.v2_1 = value
 
-    vars.signal2 = (vars.v2_1 + vars.v2_2 + vars.v2_3 + vars.v2_4 + vars.v2_5) / 5
+    vars.signal_2 = (vars.v2_1 + vars.v2_2 + vars.v2_3 + vars.v2_4 + vars.v2_5) / 5
 
 
 def _update_running_average_10(vars) -> None:

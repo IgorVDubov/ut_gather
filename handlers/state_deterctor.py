@@ -302,8 +302,8 @@ def two_signal_state(vars):
     detected_state = None
 
     if signal_valid:
-        OFF_state = not (vars.signal1 > vars.gr_stand)
-        WORK_state = vars.signal2 > vars.gr_work
+        OFF_state = not (vars.signal_1 > vars.gr_stand)
+        WORK_state = vars.signal_2 > vars.gr_work
         detected_state = OFF_state + (not OFF_state) * (2 + WORK_state)
 
     state = process_equipment_state(

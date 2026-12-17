@@ -47,13 +47,13 @@ def _update_running_average_5_v2(vars) -> None:
     """
     value = vars.signal_2_in
 
-    if vars.signal_init:
+    if vars.signal_2_init:
         vars.v2_1 = value
         vars.v2_2 = value
         vars.v2_3 = value
         vars.v2_4 = value
         vars.v2_5 = value
-        vars.signal_init = False
+        vars.signal_2_init = False
 
     else:
         vars.v2_5 = vars.v2_4

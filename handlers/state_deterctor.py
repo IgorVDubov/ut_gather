@@ -45,7 +45,7 @@ def _update_running_average_5_v2(vars) -> None:
     При первом достоверном измерении всё окно заполняется одним значением,
     чтобы начальные нули не создавали ложный OFF/STAND.
     """
-    value = vars.result_in
+    value = vars.signal2_in
 
     if vars.signal_init:
         vars.v2_1 = value
@@ -62,7 +62,7 @@ def _update_running_average_5_v2(vars) -> None:
         vars.v2_2 = vars.v2_1
         vars.v2_1 = value
 
-    vars.result = (vars.v2_1 + vars.v2_2 + vars.v2_3 + vars.v2_4 + vars.v2_5) / 5
+    vars.signal2 = (vars.v2_1 + vars.v2_2 + vars.v2_3 + vars.v2_4 + vars.v2_5) / 5
 
 
 def _update_running_average_10(vars) -> None:
@@ -256,18 +256,20 @@ def r2_level(vars):
     detected_state = None
 
     if signal_valid:
-        s1 = vars.k1 * _update_running_average_10(vars)
-        s2 = vars.k2 * _update_running_average_5_v2(vars)
+        _update_running_average_10(vars)
+        _update_running_average_5_v2(vars)
+        s1 = vars.k1 * vars.result
+        s2 = vars.k2 * vars.signal_2
         if s1 > 0 or s2 > 0:
             dzero = 0.1
         else:
             dzero = 0
-        vars.result = dzero + (s1 * s2)
+        result = dzero + (s1 * s2)
 
-        if vars.result <= vars.gr_stand:
+        if result <= vars.gr_stand:
             detected_state = STATE_OFF
 
-        elif vars.result < vars.gr_work:
+        elif result < vars.gr_work:
             detected_state = STATE_STAND
 
         else:

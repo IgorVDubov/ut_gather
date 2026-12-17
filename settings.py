@@ -1,5 +1,8 @@
 CLIENT_VERSION = 0.1
 PROJECTS_IDS = {2, 3}
+VEK_DB_IDX = 2
+LR_DB_IDX = 3
+LL9_DB_IDX = 3
 DATE_FORMAT_DB = "%Y-%d-%m %H:%M:%S"
 STATE_ARG = "args.state"
 STATE_TIME_ARG = "args.current_state_time"

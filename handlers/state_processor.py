@@ -14,6 +14,53 @@ DETECTED_STATES = {
 }
 
 
+def _process_counters(vars, now: datetime, db_put_state: Callable) -> None:
+    """Independent counter schedule. Example bindings for channel 2040:
+
+    "counters_data": ["2041.result", "2042.result_in"],
+    "counters_ids": [2041, 2042],
+    "counters_reset": ["2044.result_in"],
+    "db_write_counters_counter": "counters_write_scheduller.args.write_counter",
+    "db_write_counters_counter_last": 0,
+    """
+    # During startup with invalid input, only the first poll has no loss timestamp.
+    if vars.state_init and vars.dost_lost_time is None:
+        if not vars.counters_data or len(vars.counters_data) != len(vars.counters_ids):
+            raise ValueError("counters_data and counters_ids must have equal nonzero lengths")
+        if not vars.counters_reset:
+            raise ValueError("counters_reset requires at least one reset binding")
+        vars.db_write_counters_counter_last = vars.db_write_counters_counter
+
+    trigger = vars.db_write_counters_counter
+    if not vars.stop_signal and trigger == vars.db_write_counters_counter_last:
+        return
+
+    # Software counters clear to False, Modbus write_once clears to None.
+    if any(vars.counters_reset):
+        return
+
+    values = tuple(vars.counters_data)
+    if None in values:
+        # Retry the whole group before resetting a shared register.
+        return
+
+    for counter_id, value in zip(vars.counters_ids, values):
+        db_put_state(vars.db_queue, {
+            "id": counter_id,
+            "project_id": vars.project_id,
+            "time": now,
+            "state": 7,
+            "length": value,
+        })
+
+    vars.db_write_counters_counter_last = trigger
+    if vars.stop_signal:
+        return
+
+    for i in range(len(vars.counters_reset)):
+        vars.counters_reset[i] = True
+
+
 def process_equipment_state(
     vars,
     detected_state: int | None,
@@ -76,6 +123,9 @@ def process_equipment_state(
             f"detected_state must be one of {sorted(DETECTED_STATES)} "
             f"when signal_valid=True, got {detected_state!r}"
         )
+
+    if hasattr(vars, "counters_data"):
+        _process_counters(vars, now, db_put_state)
 
     # На старте синхронизируем локальный counter с общим.
     # Сам запуск канала не является командой принудительной записи.

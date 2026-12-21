@@ -271,7 +271,6 @@ def r2_level(vars):
 
         elif result < vars.gr_work:
             detected_state = STATE_STAND
-
         else:
             detected_state = STATE_WORK
 
@@ -306,6 +305,47 @@ def two_signal_state(vars):
         WORK_state = vars.signal_2 > vars.gr_work
         detected_state = OFF_state + (not OFF_state) * (2 + WORK_state)
 
+    state = process_equipment_state(
+        vars,
+        detected_state=detected_state,
+        signal_valid=signal_valid,
+        db_put_state=db_put_state,
+    )
+    # легаси биты состояния для совместимости с utserver v1
+    if hasattr(vars, "state_ch_b1") and hasattr(vars, "state_ch_b2"):
+        vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
+
+
+def state_data_signal(vars):
+    """Принимает готовый код состояния 1, 2 или 3."""
+    signal_valid = bool(vars.dost) and vars.result_in is not None
+    detected_state = vars.result_in if signal_valid else None
+    state = process_equipment_state(
+        vars,
+        detected_state=detected_state,
+        signal_valid=signal_valid,
+        db_put_state=db_put_state,
+    )
+    # легаси биты состояния для совместимости с utserver v1
+    if hasattr(vars, "state_ch_b1") and hasattr(vars, "state_ch_b2"):
+        vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
+
+
+def state_data_di_list(vars):
+    """DI[0] — питание, DI[1] — работа. Без питания состояние всегда OFF."""
+    inputs = vars.result_in
+    signal_valid = (
+        bool(vars.dost)
+        and isinstance(inputs, (list, tuple))
+        and len(inputs) >= 2
+        and None not in inputs[:2]
+    )
+    detected_state = None
+    if signal_valid:
+        if not inputs[0]:
+            detected_state = STATE_OFF
+        else:
+            detected_state = STATE_WORK if inputs[1] else STATE_STAND
     state = process_equipment_state(
         vars,
         detected_state=detected_state,

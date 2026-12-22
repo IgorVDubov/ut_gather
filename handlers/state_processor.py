@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
 from typing import Callable
 
-
 STATE_NA = 0
 STATE_OFF = 1
 STATE_STAND = 2
@@ -26,7 +25,9 @@ def _process_counters(vars, now: datetime, db_put_state: Callable) -> None:
     # During startup with invalid input, only the first poll has no loss timestamp.
     if vars.state_init and vars.dost_lost_time is None:
         if not vars.counters_data or len(vars.counters_data) != len(vars.counters_ids):
-            raise ValueError("counters_data and counters_ids must have equal nonzero lengths")
+            raise ValueError(
+                "counters_data and counters_ids must have equal nonzero lengths"
+            )
         if not vars.counters_reset:
             raise ValueError("counters_reset requires at least one reset binding")
         vars.db_write_counters_counter_last = vars.db_write_counters_counter
@@ -45,13 +46,17 @@ def _process_counters(vars, now: datetime, db_put_state: Callable) -> None:
         return
 
     for counter_id, value in zip(vars.counters_ids, values):
-        db_put_state(vars.db_queue, {
-            "id": counter_id,
-            "project_id": vars.project_id,
-            "time": now,
-            "state": 7,
-            "length": value,
-        })
+        db_put_state(
+            vars.db_queue,
+            {
+                "id": counter_id,
+                "project_id": vars.db_idx,  # TODO поменять контракт, ввести отдельный db_idx
+                # "project_id": vars.project_id,
+                "time": now,
+                "state": 7,
+                "length": value,
+            },
+        )
 
     vars.db_write_counters_counter_last = trigger
     if vars.stop_signal:
@@ -133,8 +138,7 @@ def process_equipment_state(
         vars.db_write_counter_last = vars.db_write_counter
 
     force_db_write = (
-        not vars.state_init
-        and vars.db_write_counter != vars.db_write_counter_last
+        not vars.state_init and vars.db_write_counter != vars.db_write_counter_last
     )
 
     # ------------------------------------------------------------------
@@ -181,11 +185,7 @@ def process_equipment_state(
                 db_put_state=db_put_state,
             )
 
-        vars.state = (
-            STATE_NA
-            if vars.current_state is None
-            else vars.current_state
-        )
+        vars.state = STATE_NA if vars.current_state is None else vars.current_state
         return vars.state
 
     # ------------------------------------------------------------------
@@ -220,9 +220,7 @@ def process_equipment_state(
         # Короткая потеря достоверности не должна продвигать timeout
         # неподтверждённого candidate-state.
         elif vars.candidate_timer_time is not None:
-            vars.candidate_timer_time += timedelta(
-                seconds=lost_duration
-            )
+            vars.candidate_timer_time += timedelta(seconds=lost_duration)
 
         vars.dost_lost_time = None
 
@@ -391,10 +389,7 @@ def _process_detected_state(
         # Если первый non-WORK уже прожил min_length, он является
         # полноценным разделителем состояний. WORK можно окончательно
         # отправить в БД, не дожидаясь дальнейшей судьбы второго candidate.
-        if (
-            candidate_elapsed >= _min_length(vars)
-            and vars.saved_state == STATE_WORK
-        ):
+        if candidate_elapsed >= _min_length(vars) and vars.saved_state == STATE_WORK:
             _flush_saved_segment(
                 vars,
                 db_put_state=db_put_state,
@@ -453,19 +448,13 @@ def _candidate_timeout(
     """
     timeout = _min_length(vars)
 
-    if (
-        from_state == STATE_WORK
-        and to_state in (STATE_STAND, STATE_OFF)
-    ):
+    if from_state == STATE_WORK and to_state in (STATE_STAND, STATE_OFF):
         timeout = max(
             timeout,
             _timeout_value(vars, "tech_timeout"),
         )
 
-    elif (
-        from_state != STATE_WORK
-        and to_state == STATE_WORK
-    ):
+    elif from_state != STATE_WORK and to_state == STATE_WORK:
         timeout = max(
             timeout,
             _timeout_value(vars, "work_timeout"),
@@ -566,21 +555,12 @@ def _accept_completed_segment(
         - одинаковые соседние saved-сегменты объединяются;
         - force=True используется только для hard boundary смены/дня/stop.
     """
-    if (
-        state is None
-        or start is None
-        or end is None
-        or end <= start
-    ):
+    if state is None or start is None or end is None or end <= start:
         return False
 
     length = _seconds(start, end)
 
-    if (
-        not force
-        and state != STATE_NA
-        and length < _min_length(vars)
-    ):
+    if not force and state != STATE_NA and length < _min_length(vars):
         return False
 
     if vars.saved_state is None:
@@ -622,20 +602,15 @@ def _flush_saved_segment(
     """
     Записывает saved-сегмент в DB queue и очищает saved-buffer.
     """
-    if (
-        vars.saved_state is None
-        or vars.saved_time is None
-        or vars.saved_length <= 0
-    ):
+    if vars.saved_state is None or vars.saved_time is None or vars.saved_length <= 0:
         _clear_saved(vars)
         return False
 
     payload = {
         "id": vars.m_id,
-        "project_id": vars.project_id,
-        "time": vars.saved_time.strftime(
-            "%Y-%m-%d %H:%M:%S"
-        ),
+        "project_id": vars.db_idx,  # TODO поменять контракт, ввести отдельный db_idx
+        # "project_id": vars.project_id,
+        "time": vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
         "state": vars.saved_state,
         "length": int(round(vars.saved_length)),
     }
@@ -667,10 +642,7 @@ def _force_split(
         - до boundary сохраняется подтверждённое current_state;
         - после boundary candidate становится текущим состоянием.
     """
-    if (
-        vars.current_state is None
-        or vars.current_state_time is None
-    ):
+    if vars.current_state is None or vars.current_state_time is None:
         _clear_candidate(vars)
         return
 
@@ -726,10 +698,7 @@ def _stop_flush(
     Неподтверждённый candidate не создаёт отдельный state и относится
     к последнему подтверждённому состоянию.
     """
-    if (
-        vars.current_state is None
-        or vars.current_state_time is None
-    ):
+    if vars.current_state is None or vars.current_state_time is None:
         return
 
     _clear_candidate(vars)

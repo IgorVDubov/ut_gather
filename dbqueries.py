@@ -7,9 +7,7 @@ def insert_sql(db_queue, sql: str, params: tuple):
 
 
 def insert_state(db_queue, state_rec: dict):
-    sql = (
-        f"""insert into track_{state_rec.get("project_id", "")} values  (%s,%s,%s,%s)"""
-    )
+    sql = f"""insert into track_{state_rec.get("db_idx", "")} values  (%s,%s,%s,%s)"""
     params = (
         state_rec.get("id"),
         state_rec.get("time"),
@@ -20,7 +18,7 @@ def insert_state(db_queue, state_rec: dict):
 
 
 def insert_middle(db_queue, rec: dict):
-    sql = f"""insert into middle_{rec.get("project_id", "")} values  (%s,%s,%s)"""
+    sql = f"""insert into middle_{rec.get("db_idx", "")} values  (%s,%s,%s)"""
     params = (rec.get("m_id"), rec.get("date_time"), rec.get("value"))
     db_queue.put(DBInsert(sql, params))
 

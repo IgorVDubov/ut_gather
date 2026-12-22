@@ -50,8 +50,8 @@ def _process_counters(vars, now: datetime, db_put_state: Callable) -> None:
             vars.db_queue,
             {
                 "id": counter_id,
-                "project_id": vars.db_idx,  # TODO поменять контракт, ввести отдельный db_idx
-                # "project_id": vars.project_id,
+                "project_id": vars.project_id,
+                "db_idx": vars.db_idx,
                 "time": now,
                 "state": 7,
                 "length": value,
@@ -608,8 +608,8 @@ def _flush_saved_segment(
 
     payload = {
         "id": vars.m_id,
-        "project_id": vars.db_idx,  # TODO поменять контракт, ввести отдельный db_idx
-        # "project_id": vars.project_id,
+        "project_id": vars.project_id,
+        "db_idx": vars.db_idx,
         "time": vars.saved_time.strftime("%Y-%m-%d %H:%M:%S"),
         "state": vars.saved_state,
         "length": int(round(vars.saved_length)),

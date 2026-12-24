@@ -16,7 +16,7 @@ class CounterTests(unittest.TestCase):
             current_state=None, candidate_state=None, candidate_timer_time=None,
             state_init=True, state=0, dost_lost_time=None, stop_signal=False,
             db_write_counter=2, db_write_counters_counter=4, db_write_counters_counter_last=0,
-            m_id=2040, project_id=3, db_queue=[], saved_state=None,
+            m_id=2040, project_id=3, db_idx=3, db_queue=[], saved_state=None,
             saved_length=0, saved_time=None, min_length=0, dost_timeout=30,
             counters_data=[0, 42], counters_ids=[2041, 2042],
             counters_reset=[None],
@@ -38,7 +38,7 @@ class CounterTests(unittest.TestCase):
         self.poll()
         self.assertEqual(v.counters_reset, [True])
         self.assertEqual(v.db_queue[1:], [
-            dict(id=i, project_id=3, time=self.now, state=7, length=n)
+            dict(id=i, project_id=3, db_idx=3, time=self.now, state=7, length=n)
             for i, n in [(2041, 0), (2042, 42)]
         ])
         v.counters_reset[0] = None  # GatherCore acknowledges FC05

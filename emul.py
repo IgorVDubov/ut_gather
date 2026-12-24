@@ -30,6 +30,14 @@ except ModuleNotFoundError | ImportError:
     project_init_func = None
 
 
+# F02: слева направо DI0..DI7. Для отладки замените нужные False на True.
+INITIAL_DI = {
+    "saip_di_source": [True, True, False, False, False, False, True, True],
+    "sedna_di_source": [True, True, False, False, False, False, False, False],
+    "cocos_di_source": [True, True, False, False, False, False, False, False],
+}
+
+
 def main():
     loggerLib.loggerInit("DEBUG", "error", ("PROG",))
     logger.info("Starting........")
@@ -53,6 +61,9 @@ def main():
         databus_objects=[db_interface],
         source_pool_factory=EmulationSourcePool,
     )
+    for source_name, bits in INITIAL_DI.items():
+        app.source_pool.set_value(source_name, bits)
+
     # добавляем словарь websocket клиентов для панелей оператора на станках
     # {machine_id: web_socket_client}
     app.databus.add_object("machine_WS_client", dict())

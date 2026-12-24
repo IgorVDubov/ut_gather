@@ -117,7 +117,7 @@ def _calc_2bit_state(state: int):
     return int(f"{state:02b}"[1]), int(f"{state:02b}"[0])
 
 
-def r_level(vars):
+def AI_level(vars):
     """
     Определяет OFF/STAND/WORK по бегущему среднему из пяти значений.
 
@@ -197,7 +197,7 @@ def r_level(vars):
         vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
 
 
-def r2_level(vars):
+def AIxAI_level(vars):
     """
     Определяет OFF/STAND/WORK по бегущему среднему из пяти значений по
     2-м аналоговым сигналам. Переход в РАБОТУ по алгоритму
@@ -285,7 +285,7 @@ def r2_level(vars):
         vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
 
 
-def two_signal_state(vars):
+def AIx2_signal_state(vars):
     signal_valid = (
         vars.dost_1
         and vars.dost_2
@@ -316,6 +316,35 @@ def two_signal_state(vars):
         vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
 
 
+def _di_value(value):
+    if isinstance(value, (list, tuple)):
+        return value[0] if value else None
+    return value
+
+
+def DIx2_signal_state(vars):
+    """DI1: power, DI2: work. Each input may be scalar or a list."""
+    power = _di_value(vars.signal_1)
+    work = _di_value(vars.signal_2)
+    signal_valid = bool(vars.dost_1 and vars.dost_2) and power in (0, 1) and work in (0, 1)
+    detected_state = None
+    if signal_valid:
+        if not power:
+            detected_state = STATE_OFF
+        else:
+            detected_state = STATE_WORK if work else STATE_STAND
+
+    state = process_equipment_state(
+        vars,
+        detected_state=detected_state,
+        signal_valid=signal_valid,
+        db_put_state=db_put_state,
+    )
+    # легаси биты состояния для совместимости с utserver v1
+    if hasattr(vars, "state_ch_b1") and hasattr(vars, "state_ch_b2"):
+        vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
+
+
 def state_data_signal(vars):
     """Принимает готовый код состояния 1, 2 или 3."""
     signal_valid = bool(vars.dost) and vars.result_in is not None
@@ -327,6 +356,25 @@ def state_data_signal(vars):
         db_put_state=db_put_state,
     )
     # легаси биты состояния для совместимости с utserver v1
+    if hasattr(vars, "state_ch_b1") and hasattr(vars, "state_ch_b2"):
+        vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
+
+
+def state_data_di(vars):
+    """Single DI: 0 = OFF, 1 = WORK. Invalid input means N/A."""
+    value = vars.result_in
+    if isinstance(value, (list, tuple)):
+        value = value[0] if len(value) == 1 else None
+    signal_valid = bool(vars.dost) and value in (0, 1)
+    detected_state = None
+    if signal_valid:
+        detected_state = STATE_WORK if value else STATE_OFF
+    state = process_equipment_state(
+        vars,
+        detected_state=detected_state,
+        signal_valid=signal_valid,
+        db_put_state=db_put_state,
+    )
     if hasattr(vars, "state_ch_b1") and hasattr(vars, "state_ch_b2"):
         vars.state_ch_b1, vars.state_ch_b2 = _calc_2bit_state(state)
 

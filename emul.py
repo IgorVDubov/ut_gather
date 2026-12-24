@@ -14,6 +14,7 @@ sys.path.append("/gathercore")
 
 import config
 import scadaconfig as scada_config
+from handlers.equipment_state import equipment_devices
 import settings
 import web.handlers as project_webserver_handlers
 from gathercore.interfaces.db import create_db_interface
@@ -52,6 +53,7 @@ def main():
         interfaces=scada_config.interfaces,
         source_list=scada_config.source_list,
         channels_config=scada_config.channels_config,
+        devices=equipment_devices(scada_config.channels_config),
         modbus_server_params=config.modbus_server_params,
         mb_server_addr_map=scada_config.mb_server_addr_map,
         project_webserver_params=config.http_server_params,

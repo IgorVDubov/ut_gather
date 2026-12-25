@@ -45,8 +45,9 @@ def _process_counters(vars, now: datetime, db_put_state: Callable) -> None:
         # Retry the whole group before resetting a shared register.
         return
 
+    commands = []
     for counter_id, value in zip(vars.counters_ids, values):
-        db_put_state(
+        command = db_put_state(
             vars.db_queue,
             {
                 "id": counter_id,
@@ -58,8 +59,24 @@ def _process_counters(vars, now: datetime, db_put_state: Callable) -> None:
             },
         )
 
+        commands.append(command)
+
     vars.db_write_counters_counter_last = trigger
     if vars.stop_signal:
+        # A shared output must never clear a partially saved group.
+        if not commands or any(command is None for command in commands):
+            return
+        remaining = len(commands)
+
+        def confirmed():
+            nonlocal remaining
+            remaining -= 1
+            if remaining == 0:
+                for i in range(len(vars.counters_reset)):
+                    vars.counters_reset[i] = True
+
+        for command in commands:
+            command.on_success = confirmed
         return
 
     for i in range(len(vars.counters_reset)):

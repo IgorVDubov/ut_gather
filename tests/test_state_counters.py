@@ -105,6 +105,36 @@ class CounterTests(unittest.TestCase):
         self.assertEqual(sum(r["state"] == 7 for r in self.v.db_queue), 2)
         self.assertEqual(self.v.counters_reset, [None])
 
+    def test_stop_shared_reset_requires_all_commits(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+        from gathercore.interfaces.db import DBInterface
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+            from dataconnector import db_put_state
+
+        for failed_id in (2041, 2042, None):
+            with self.subTest(failed_id=failed_id), TemporaryDirectory() as folder:
+                v = self.v
+                v.counters_reset = [None]
+                v.stop_signal = True
+                connection = Mock()
+                v.db_queue = DBInterface("test", connection)
+                v.db_queue.failure_dir = Path(folder)
+                before = []
+
+                def commit(query, params):
+                    if params[2] == 7:
+                        before.append((params[0], v.counters_reset[0]))
+                        if params[0] == failed_id:
+                            raise RuntimeError("unconfirmed")
+
+                connection.commit_sql_query.side_effect = commit
+                process_equipment_state(v, 3, True, time_now=self.now, db_put_state=db_put_state)
+                self.assertEqual(v.counters_reset, [None])
+                v.db_queue.process()
+                self.assertEqual(before, [(2041, None), (2042, None)])
+                self.assertEqual(v.counters_reset, [None if failed_id else True])
+
     def test_missing_value(self):
         self.poll()
         self.v.counters_data[0] = None

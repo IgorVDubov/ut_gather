@@ -187,7 +187,7 @@ def db_put_state(db_queue: DBInterface, state_rec: dict):
         if state_rec.get("project_id") == 0:
             jsdb_put_state(state_rec)
         else:
-            db_queries.insert_state(db_queue, state_rec)
+            return db_queries.insert_state(db_queue, state_rec)
 
 
 def db_put_middle(db_queue: DBInterface, middle_rec: dict):

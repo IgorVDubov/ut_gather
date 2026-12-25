@@ -14,7 +14,9 @@ def insert_state(db_queue, state_rec: dict):
         state_rec.get("state"),
         state_rec.get("length"),
     )
-    db_queue.put(DBInsert(sql, params))
+    command = DBInsert(sql, params)
+    db_queue.put(command)
+    return command
 
 
 def insert_middle(db_queue, rec: dict):

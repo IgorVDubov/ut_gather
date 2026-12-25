@@ -51,6 +51,32 @@ class SednaTest(unittest.TestCase):
             try:
                 data = server.call_args.args[2]
                 get = app.channel_base.get_by_name
+                for name, mid in (("cocos", 2120), ("emmebi", 2030),
+                                  ("synth", 2040), ("synth_ch", 2100)):
+                    get(str(mid)).args.state = 2
+                    expected = {}
+                    if mid == 2120:
+                        speed = get("2121")
+                        speed.args.counter = 123
+                        expected["production"] = 123
+                    elif mid != 2030:
+                        length, rolls, speed = [get(str(mid + n)) for n in (1, 2, 3)]
+                        length.result, length.dost = 456, True
+                        rolls.result_in, rolls.dost = 7, True
+                        expected.update(production=456, rolls=7)
+                    if mid != 2030:
+                        speed.result, speed.dost = 12.5, True
+                        expected["speed"] = 12.5
+                    line = get(name + "_state")
+                    line._execute()
+                    desc = get_device_descriptor(data, name)
+                    assert desc["meta"]["device_db_id"] == mid
+                    snapshot = resolve_gc_point(data, desc["state"]["point"])
+                    assert snapshot["state"] == 2
+                    assert snapshot["metrics"] == {
+                        k: {"value": v, "dost": True} for k, v in expected.items()
+                    }
+
                 ch = get("sedna_state")
                 assert ch in app.channel_base.get_project_channels(3)
                 descriptor = get_device_descriptor(data, "sedna")

@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from tornado.testing import AsyncHTTPTestCase
@@ -45,6 +46,21 @@ class EquipmentStateTest(unittest.TestCase):
                 "metrics": {"count": self.metric},
             },
         }
+
+    def test_counter_metadata(self):
+        items = []
+        register_equipment_descriptors([self.config], items)
+        self.assertNotIn("counters", self.config["meta"])
+        self.assertNotIn("counters", items[0]["meta"])
+        self.assertNotIn("counter_meta", self.config["args"])
+        meta = items[0]["params"]["count"]["meta"]
+        self.assertEqual((meta["counter_id"], meta["title"], meta["unit"]), (45, "Count", "pcs"))
+        with patch.dict(self.metric, unit=""):
+            with self.assertRaisesRegex(ConfigException, "unit"):
+                build_equipment_descriptor(self.config)
+        self.config["args"]["metrics"]["duplicate"] = dict(self.metric)
+        with self.assertRaisesRegex(ConfigException, "counter_id"):
+            build_equipment_descriptor(self.config)
 
     def test_descriptor(self):
         descriptor = build_equipment_descriptor(self.config)

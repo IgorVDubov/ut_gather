@@ -16,6 +16,34 @@ ROOT = Path(__file__).resolve().parents[1]
     (ROOT / "scadaconfig.py").exists(), "requires site scadaconfig"
 )
 class SednaTest(unittest.TestCase):
+    def test_counter_sources_match_history(self):
+        with patch.object(sys, "path", [str(ROOT), *sys.path]):
+            import scadaconfig as config
+            from handlers.equipment_state import equipment_devices
+
+        channels = {item["name"]: item for item in config.channels_config}
+        devices = equipment_devices(config.channels_config)
+        self.assertTrue(devices)
+        for device in devices:
+            name = device.descriptor["state"]["point"].split(".")[0]
+            with self.subTest(channel=name):
+                channel = channels[name]
+                args = channel["args"]
+                source = args["state"].removeprefix("@").split(".")[0]
+                writer = channels[source]["args"]
+                ids = writer.get("counters_ids", [])
+                sources = writer.get("counters_data", [])
+                metrics = [m for m in args["metrics"].values() if m["kind"] == "counter"]
+                self.assertCountEqual(
+                    [(m["counter_id"], m["value"].removeprefix("@")) for m in metrics],
+                    list(zip(ids, sources, strict=True)),
+                )
+                for key, metric in args["metrics"].items():
+                    if metric["kind"] == "counter":
+                        meta = device.descriptor["params"][key]["meta"]
+                        for field in ("counter_id", "title", "unit"):
+                            self.assertEqual(meta[field], metric[field])
+
     def test_sedna(self):
         with patch.object(sys, "path", [str(ROOT), *sys.path]):
             import scadaconfig as config
@@ -72,6 +100,10 @@ class SednaTest(unittest.TestCase):
                     desc = get_device_descriptor(data, name)
                     assert desc["meta"]["device_db_id"] == mid
                     snapshot = resolve_gc_point(data, desc["state"]["point"])
+                    from gathercore.webserver.gc_api.actions.project_state import serialize_channel_state
+                    assert "counters" not in serialize_channel_state(line)["meta"]
+                    assert "counters" not in desc["meta"]
+                    assert "meta" not in snapshot
                     assert snapshot["state"] == 2
                     assert snapshot["metrics"] == {
                         k: {"value": v, "dost": True} for k, v in expected.items()

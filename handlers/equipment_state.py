@@ -65,6 +65,7 @@ def build_equipment_descriptor(config):
         require(_binding(args.get(field)), field)
     require(isinstance(args.get("metrics"), dict), "metrics")
 
+    counter_ids = set()
     params = {
         "state": {
             "key": "state",
@@ -106,7 +107,11 @@ def build_equipment_descriptor(config):
             f"{label}.title",
         )
         if kind == "counter":
-            require(type(spec.get("counter_id")) is int, f"{label}.counter_id")
+            cid = spec.get("counter_id")
+            require(type(cid) is int and cid > 0, f"{label}.counter_id")
+            require(cid not in counter_ids, f"{label}.counter_id")
+            require(isinstance(spec.get("unit"), str) and spec["unit"].strip(), f"{label}.unit")
+            counter_ids.add(cid)
         if "precision" in spec:
             require(
                 type(spec["precision"]) is int and spec["precision"] >= 0,

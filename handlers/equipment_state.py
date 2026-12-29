@@ -1,7 +1,5 @@
 """Read-only production equipment snapshots and GC device descriptors."""
 
-import hashlib
-import json
 import math
 from datetime import datetime
 
@@ -120,6 +118,24 @@ def build_equipment_descriptor(config):
         if "unit" in spec:
             require(isinstance(spec["unit"], str), f"{label}.unit")
         fields = ["kind", "title", "unit", "precision"]
+        if "trend" in spec:
+            trend = spec["trend"]
+            require(kind == "measurement" and isinstance(trend, dict), label)
+            seconds = trend.get("interval_sec")
+            require(type(seconds) is int and seconds > 0 and 3600 % seconds == 0, label)
+            ids = trend.get("series")
+            require(isinstance(ids, dict) and set(ids) in ({"avg"}, {"min", "avg", "max"})
+                    and all(type(i) is int and i > 0 for i in ids.values())
+                    and len(set(ids.values())) == len(ids), label)
+            require(set(trend) <= {"interval_sec", "series", "min_above", "limits"}, label)
+            if "min_above" in trend:
+                require(type(trend["min_above"]) in (int, float), f"{label}.trend.min_above")
+            if "limits" in trend:
+                limits = trend["limits"]
+                require(isinstance(limits, dict)
+                        and all(type(limits.get(k)) in (int, float) for k in ("min", "max"))
+                        and limits["min"] < limits["max"], f"{label}.trend.limits")
+            fields.append("trend")
         if kind == "counter":
             fields.append("counter_id")
         params[key] = {
@@ -131,7 +147,7 @@ def build_equipment_descriptor(config):
             "meta": {k: spec[k] for k in fields if k in spec},
         }
 
-    descriptor = {
+    return {
         "schema_version": 1,
         "device_type": meta["device_type"],
         "profile_name": meta["profile_name"],
@@ -146,11 +162,6 @@ def build_equipment_descriptor(config):
             "export": meta.get("export", True),
         },
     }
-    payload = json.dumps(
-        descriptor, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    )
-    descriptor["contract_hash"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return descriptor
 
 
 def register_equipment_descriptors(channels, descriptors):

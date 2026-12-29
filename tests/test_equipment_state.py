@@ -72,10 +72,9 @@ class EquipmentStateTest(unittest.TestCase):
         self.assertEqual(param["access"], "read")
         self.assertEqual(descriptor, build_equipment_descriptor(self.config))
         self.metric["counter_id"] += 1
-        self.assertNotEqual(
-            descriptor["contract_hash"],
-            build_equipment_descriptor(self.config)["contract_hash"],
-        )
+        updated = build_equipment_descriptor(self.config)
+        self.assertEqual(updated["params"]["count"]["meta"]["counter_id"], self.metric["counter_id"])
+        self.assertNotEqual(param["meta"]["counter_id"], self.metric["counter_id"])
 
     def test_export_and_duplicates(self):
         self.config["meta"]["export"] = False
@@ -142,4 +141,10 @@ class DescriptorRouteTest(AsyncHTTPTestCase):
         )
         self.assertEqual(response.code, 200)
         descriptor = json.loads(response.body)["descriptor"]
+        self.assertEqual(descriptor["schema_version"], 1)
+        self.assertEqual(descriptor["profile_version"], "1.0")
+        self.assertEqual(set(descriptor), {
+            "schema_version", "device_type", "profile_name", "profile_version",
+            "instance_key", "name", "state", "params", "meta",
+        })
         self.assertEqual(descriptor["state"]["point"], "line_state.result")

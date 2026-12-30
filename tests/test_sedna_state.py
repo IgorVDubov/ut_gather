@@ -109,6 +109,103 @@ class SednaTest(unittest.TestCase):
                         k: {"value": v, "dost": True} for k, v in expected.items()
                     }
 
+                aggregate = get("2130")
+                variants = [get(str(i)) for i in (2111, 2114, 2109, 2117, 2106)]
+                for variant in variants:
+                    assert not hasattr(variant.args, "counters_data")
+                for i, cid in enumerate((2112, 2113, 2115, 2116, 2104, 2105, 2118, 2119, 2107, 2108)):
+                    channel = get(str(cid))
+                    channel.dost = True
+                    if i % 2:
+                        channel.result_in = i + 1
+                    else:
+                        channel.result = i + 1
+                from types import SimpleNamespace
+                from gathercore.consts import Direction
+
+                switches = get("kart_switches")
+
+                def select_route(bits, valid=True):
+                    switches.databus_data = SimpleNamespace(
+                        direction=Direction.READ, result=bits, dost=valid, error=None
+                    )
+                    switches._execute()
+
+                modes = ("B", "C", "BC", "Z", "BCZ")
+                desc = get_device_descriptor(data, "cardboard")
+                assert desc["params"]["mode"]["value_type"] == "string"
+                flows = ("B", "C", "BC", "BZ", "BCZ")
+                for active, mode, flow in zip(variants, modes, flows, strict=True):
+                    select_route([ch in flow for ch in "BCZ"] + [False] * 5)
+                    for variant in variants:
+                        variant.dost = True
+                        variant.result_in = 3 if variant is active else 2
+                    aggregate._execute()
+                    get("cardboard_state")._execute()
+                    snapshot = resolve_gc_point(data, "cardboard_state.result")
+                    assert snapshot["state"] == 3
+                    assert len(snapshot["metrics"]) == 13
+                    assert snapshot["metrics"]["flow"] == {"value": flow, "dost": True}
+                    assert snapshot["metrics"]["mode"] == {"value": mode, "dost": True}
+                    assert snapshot["metrics"]["sheets_meters"] == {"value": 4, "dost": True}
+                    assert snapshot["metrics"]["sheets_cuts"] == {"value": 6, "dost": True}
+                    if active is variants[0]:
+                        start = snapshot["state_since"]
+                    assert start and start == snapshot["state_since"]
+
+                def route():
+                    aggregate._execute()
+                    get("cardboard_state")._execute()
+                    return resolve_gc_point(data, "cardboard_state.result")["metrics"]["mode"]
+
+                variants[0].result_in = 3  # B and BCZ overlap
+                assert route() == {"value": None, "dost": False}
+                variants[0].dost = False
+                assert route() == {"value": None, "dost": False}
+                variants[0].dost = True
+                variants[0].result_in = variants[-1].result_in = 2
+                assert route() == {"value": "IDLE", "dost": True}
+                variants[2].result_in = 3
+                assert route() == {"value": "BC", "dost": True}
+
+                variants[2].result_in, variants[3].result_in = 2, 3
+                for bits, valid, expected in (
+                    ([0, 1, 1], True, "CZ"), ([1, 0, 1], True, "BZ"),
+                    ([0, 1, 0], True, None), ([1, 1, 1], True, None),
+                    ([0, 0, 1], True, None), ([1, 0], True, None),
+                    ([0, 1, 1], False, None),
+                ):
+                    select_route(bits, valid)
+                    assert route()["value"] == "Z"
+                    metrics = get("cardboard_state").result["metrics"]
+                    assert metrics["flow"] == {"value": expected, "dost": expected is not None}
+                    if expected == "CZ":
+                        assert [metrics[k]["value"] for k in ("b_on", "c_on", "z_path")] == [False, True, True]
+                    if not valid:
+                        assert not metrics["b_on"]["dost"]
+                with patch("handlers.cardboard.db_put_state") as save:
+                    get("2115").dost = False
+                    aggregate.args.db_write_counters_counter_last = -1
+                    aggregate._execute()
+                    assert not save.called and not any(aggregate.args.counters_reset)
+                    get("2115").result = None
+                    get("2116").result_in = None
+                    get("2104").result = None
+                    get("2104").dost = False
+                    aggregate._execute()
+                    records = [call.args[1] for call in save.call_args_list]
+                    assert [(r["id"], r["length"]) for r in records] == [
+                        (2131, 1), (2132, 2), (2104, 0), (2105, 6),
+                        (2118, 7), (2119, 8), (2107, 9), (2108, 10),
+                    ]
+                    assert all(get(str(i) + "_reset").result_in for i in (2111, 2114, 2103, 2117, 2106))
+                    aggregate._execute()
+                    assert save.call_count == 8
+                    get("cardboard_state")._execute()
+                    metrics = get("cardboard_state").result["metrics"]
+                    for key, value in (("sheets_meters", 1), ("sheets_cuts", 2), ("bc_meters", 0)):
+                        assert metrics[key] == {"value": value, "dost": True}
+
                 ch = get("sedna_state")
                 assert ch in app.channel_base.get_project_channels(3)
                 descriptor = get_device_descriptor(data, "sedna")
@@ -183,6 +280,19 @@ class SednaTest(unittest.TestCase):
                     registers = mb.context[1].getValues(3, address, count=2)
                     assert unpack_float(registers, config.Order.ABCD) == value
                 assert mb.block_limits[1]["hr"] >= 317
+                speed.args.move = False
+                for second, ai, moving, frequency in [
+                    (0, 10, False, 0), (1, 79, True, 1),
+                    (92, 79, True, 0), (93, 10, False, 0),
+                    (94, 79, True, 1), (95, 0, False, 1), (124, 79, True, 2),
+                ]:
+                    speed.result_in = [ai]
+                    with patch("handlers.lib.time.monotonic", return_value=second):
+                        speed._call_handlers()
+                    saip._execute()
+                    metrics = saip.result["metrics"]
+                    assert metrics["conveyor_move"]["value"] is moving
+                    assert metrics["form_frequency"]["value"] == frequency
                 speed.dost = False
                 saip._execute()
                 assert saip.result["metrics"]["conveyor_move"] == {"value": None, "dost": False}

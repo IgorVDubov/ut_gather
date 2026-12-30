@@ -14,6 +14,8 @@ def _reading(metric):
         value = value[0]
     if not metric["dost"]:
         return None
+    if metric["value_type"] == "string":
+        return value if isinstance(value, str) and value else None
     if metric["value_type"] == "boolean":
         return bool(value) if value in (0, 1) else None
     if type(value) is int or (type(value) is float and math.isfinite(value)):
@@ -98,8 +100,9 @@ def build_equipment_descriptor(config):
             require(_binding(spec.get(field)), f"{label}.{field}")
         kind = spec.get("kind")
         require(kind in ("counter", "measurement", "signal"), f"{label}.kind")
-        expected = "boolean" if kind == "signal" else "number"
-        require(spec.get("value_type") == expected, f"{label}.value_type")
+        expected = spec.get("value_type")
+        allowed = ("boolean", "string") if kind == "signal" else ("number",)
+        require(expected in allowed, f"{label}.value_type")
         require(
             isinstance(spec.get("title"), str) and spec["title"].strip(),
             f"{label}.title",
